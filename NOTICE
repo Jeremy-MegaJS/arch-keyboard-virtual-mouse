@@ -1,0 +1,8 @@
+Virtual Mouse with Arrow Keys — Arch Linux
+
+Copyright 2026 Jeremy Alexander Torres Mercado
+
+This project is licensed under the Apache License, Version 2.0.
+The project-specific source code and documentation are original project work.
+Third-party tools and dependencies, including keyd and python-evdev, remain
+under their respective upstream licenses and are not relicensed by this NOTICE.
