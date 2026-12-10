@@ -8,16 +8,19 @@ Utilidad de control del puntero mediante el teclado para Arch Linux. Permite mov
 
 ## Features / Funcionalidades
 
-- Accelerated cursor movement using the arrow keys.
-- Vertical and horizontal scrolling with a modifier-key gesture.
+- Constant-speed cursor movement (no progressive acceleration).
+- Fast vertical and horizontal scrolling with a modifier-key gesture.
 - Middle-click, left-click, right-click, and drag through configurable key gestures.
+- Normal arrow-key behavior restored while Caps Lock and Right Shift are both held.
 - Automatic detection of physical USB and Bluetooth mice.
 - Normal keyboard behavior is restored while an external mouse is connected.
+- OSD toast notification on connect/disconnect with a "Read more" button.
 - User-level systemd service for background operation.
 
-- Movimiento acelerado del cursor mediante las flechas.
-- Desplazamiento vertical y horizontal mediante una combinación de teclas.
+- Movimiento del cursor a velocidad constante (sin aceleración progresiva).
+- Scroll rápido vertical y horizontal mediante una combinación de teclas.
 - Clic central, izquierdo, derecho y arrastre mediante gestos configurables.
+- Flechas en modo teclado normal cuando Bloq Mayús y Shift derecho están activos simultáneamente.
 - Detección automática de mouse físicos USB y Bluetooth.
 - El teclado recupera su comportamiento normal cuando se conecta un mouse externo.
 - Servicio systemd de usuario para ejecutarse en segundo plano.
@@ -58,6 +61,8 @@ sudo usermod -aG input "$USER"
 sudo install -Dm644 config/keyd/default.conf /etc/keyd/default.conf
 sudo install -Dm644 config/udev/99-arrow-mouse-input.rules /etc/udev/rules.d/99-arrow-mouse-input.rules
 install -Dm755 scripts/arrow-mouse.py "$HOME/.local/bin/arrow-mouse.py"
+install -Dm755 scripts/arrow-mouse-notify.py "$HOME/.local/bin/arrow-mouse-notify.py"
+install -Dm644 docs/CONTROLES.md "$HOME/.local/share/arrow-mouse/CONTROLES.md"
 install -Dm644 systemd/arrow-mouse.service "$HOME/.config/systemd/user/arrow-mouse.service"
 sudo udevadm control --reload-rules
 sudo keyd reload
@@ -85,6 +90,7 @@ No ejecutes el script manualmente mientras el servicio esté activo; ambos proce
 | No external mouse / Sin mouse externo | Double-tap Right Shift / Doble toque en Mayús derecha | Middle click / Clic central |
 | No external mouse / Sin mouse externo | Caps Lock on + Right arrow / Bloq Mayús + flecha derecha | Right click / Clic derecho |
 | No external mouse / Sin mouse externo | Caps Lock on + left-arrow taps / Bloq Mayús + toques de flecha izquierda | Single/double click or drag / Clic simple, doble o arrastre |
+| No external mouse / Sin mouse externo | **Caps Lock on + Right Shift held** / **Bloq Mayús + Shift derecho sostenido** | **Normal arrow keys** (text selection, navigation) / **Flechas normales** (selección de texto, navegación) |
 | External mouse connected / Mouse externo conectado | Arrow keys / Flechas | Normal keyboard behavior / Comportamiento normal del teclado |
 
 Caps Lock keeps its regular capitalization function. Its click gestures only apply when no external mouse is detected. Single and double left clicks wait up to 300 ms to distinguish them from the drag gesture.

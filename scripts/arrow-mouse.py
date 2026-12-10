@@ -18,13 +18,14 @@ ARROWS = {
 RIGHT_SHIFT = ecodes.KEY_RIGHTSHIFT
 
 FPS = 120
-MAX_SPEED = 1600.0
-ACCELERATION = 4500.0
+# Velocidad fija del cursor: sin rampa de aceleración.
+CURSOR_SPEED = 800.0
 
 DOUBLE_TAP_WINDOW = 0.32
-SCROLL_TICKS_PER_SECOND = 12.0
-LEFT_TAP_WINDOW = 0.30
-LEFT_HOLD_THRESHOLD = 0.18
+# Scroll lateral: ticks por segundo (antes era 12, ahora más rápido).
+SCROLL_TICKS_PER_SECOND = 30.0
+LEFT_TAP_WINDOW = 0.18
+LEFT_HOLD_THRESHOLD = 0.10
 
 stop_event = threading.Event()
 keyboard_failed = threading.Event()
@@ -47,7 +48,28 @@ state = {
     "right_shift_pressed_at": None,
     "pending_shift_tap": None,
     "caps_click_mode": False,
+    # Rastreo de Bloq Mayús activo (estado del LED).
+    "caps_lock_on": False,
 }
+
+# Ruta del script de notificación (mismo directorio que este archivo).
+_NOTIFY_SCRIPT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "arrow-mouse-notify.py",
+)
+
+
+def send_notification(event: str):
+    """Lanza el script de notificación sin bloquear."""
+    script = _NOTIFY_SCRIPT
+    if not os.path.exists(script):
+        return
+    subprocess.Popen(
+        ["python3", script, event],
+        close_fds=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def device_properties(path):
@@ -305,6 +327,21 @@ left_gesture = LeftArrowGesture(
 )
 
 
+def _arrows_as_normal_keys(code, value):
+    """Reenvía una flecha como tecla normal (sin interceptar movimiento)."""
+    if value == 1:
+        if code not in state["forwarded_arrows"]:
+            emit_key(code, 1)
+            state["forwarded_arrows"].add(code)
+    elif value == 2:
+        if code in state["forwarded_arrows"]:
+            emit_key(code, 2)
+    elif value == 0:
+        if code in state["forwarded_arrows"]:
+            emit_key(code, 0)
+            state["forwarded_arrows"].discard(code)
+
+
 def keyboard_listener():
     print(f"Escuchando: {source.name}", flush=True)
 
@@ -330,10 +367,29 @@ def keyboard_listener():
             # Caps Lock conserva su función de mayúsculas y activa el modo de clics.
             if code == ecodes.KEY_CAPSLOCK:
                 if value == 1:
+                    # Alternar estado interno de Bloq Mayús.
+                    state["caps_lock_on"] = not state["caps_lock_on"]
                     state["caps_click_mode"] = not state["caps_click_mode"]
                     left_gesture.reset()
                     state["pressed_arrows"].discard(ecodes.KEY_LEFT)
                 emit_key(code, value)
+                continue
+
+            # ── Modo flechas normales: Bloq Mayús activo + Shift derecho ──
+            # Si se cumplen las dos condiciones, las flechas actúan como
+            # teclado normal (selección de texto, navegación, etc.) y no
+            # mueven el cursor ni hacen scroll.
+            if (
+                code in ARROWS
+                and not mouse_connected
+                and state["caps_lock_on"]
+                and state["right_shift_down"]
+            ):
+                _arrows_as_normal_keys(code, value)
+                # Marcar como chord para que Shift derecho no genere clic al soltar.
+                state["right_shift_chord"] = True
+                state["right_shift_double_candidate"] = False
+                state["pending_shift_tap"] = None
                 continue
 
             # Flechas: clics con Caps Lock; normales con mouse externo.
@@ -559,18 +615,17 @@ def mouse_watcher():
                         state["right_shift_chord"] = True
 
         if changed:
-            print(
-                "Mouse conectado: controles normales."
-                if detected
-                else "Sin mouse: flechas controlan el cursor.",
-                flush=True,
-            )
+            if detected:
+                print("Mouse conectado: controles normales.", flush=True)
+                send_notification("mouse_connected")
+            else:
+                print("Sin mouse: flechas controlan el cursor.", flush=True)
+                send_notification("mouse_disconnected")
 
         stop_event.wait(0.6)
 
 
 def movement_loop():
-    speed = 0.0
     remainder_x = 0.0
     remainder_y = 0.0
     scroll_accumulator = 0.0
@@ -588,6 +643,7 @@ def movement_loop():
             mouse_connected = state["mouse"]
             keys = state["pressed_arrows"].copy()
             right_shift = state["right_shift_down"]
+            caps_on = state["caps_lock_on"]
 
             if not mouse_connected and state["caps_click_mode"]:
                 keys.discard(ecodes.KEY_LEFT)
@@ -605,12 +661,16 @@ def movement_loop():
                 state["pending_shift_tap"] = None
 
         if mouse_connected:
-            speed = 0.0
+            remainder_x = remainder_y = 0.0
+            scroll_accumulator = 0.0
+
+        elif right_shift and caps_on:
+            # Bloq Mayús + Shift derecho: las flechas ya se reenvían como
+            # teclas normales desde keyboard_listener; aquí no hacemos nada.
             remainder_x = remainder_y = 0.0
             scroll_accumulator = 0.0
 
         elif right_shift:
-            speed = 0.0
             remainder_x = remainder_y = 0.0
 
             vertical = (
@@ -646,13 +706,9 @@ def movement_loop():
             if dx or dy:
                 magnitude = math.hypot(dx, dy)
 
-                speed = min(
-                    MAX_SPEED,
-                    speed + ACCELERATION * dt,
-                )
-
-                move_x = dx / magnitude * speed * dt + remainder_x
-                move_y = dy / magnitude * speed * dt + remainder_y
+                # Velocidad constante: sin aceleración.
+                move_x = dx / magnitude * CURSOR_SPEED * dt + remainder_x
+                move_y = dy / magnitude * CURSOR_SPEED * dt + remainder_y
 
                 px = math.trunc(move_x)
                 py = math.trunc(move_y)
@@ -674,7 +730,6 @@ def movement_loop():
                     if px or py:
                         pointer_out.syn()
             else:
-                speed = 0.0
                 remainder_x = remainder_y = 0.0
 
         elapsed = time.perf_counter() - started
@@ -686,7 +741,9 @@ def main():
 
     source = find_keyd_keyboard()
     try:
-        state["caps_click_mode"] = ecodes.LED_CAPSL in source.leds()
+        caps_leds = source.leds()
+        state["caps_lock_on"] = ecodes.LED_CAPSL in caps_leds
+        state["caps_click_mode"] = state["caps_lock_on"]
     except OSError:
         pass
     key_codes = source.capabilities(
@@ -731,12 +788,12 @@ def main():
     try:
         source.grab()
 
-        print(
-            "Mouse externo detectado: controles normales."
-            if state["mouse"]
-            else "Sin mouse: flechas controlan el cursor.",
-            flush=True,
-        )
+        if state["mouse"]:
+            print("Mouse externo detectado: controles normales.", flush=True)
+        else:
+            print("Sin mouse: flechas controlan el cursor.", flush=True)
+            # Notificación al arrancar sin mouse.
+            send_notification("startup_no_mouse")
 
         threading.Thread(
             target=keyboard_worker,
